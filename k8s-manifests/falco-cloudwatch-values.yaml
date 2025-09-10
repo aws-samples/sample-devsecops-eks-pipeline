@@ -1,0 +1,15 @@
+falco:
+  json_output: true
+  stdout_output:
+    enabled: true
+  syslog_output:
+    enabled: false
+
+customRules:
+  detect-apt-commands.yaml: |-
+    - rule: APT Package Management Commands
+      desc: Detect when someone runs apt-get commands in container
+      condition: spawned_process and container and (proc.cmdline contains "apt-get" or proc.cmdline contains "apt" or proc.cmdline contains "dpkg")
+      output: Package management command executed in container (user=%user.name command=%proc.cmdline container=%container.name pod=%k8s.pod.name namespace=%k8s.ns.name)
+      priority: WARNING
+      tags: [process, container]

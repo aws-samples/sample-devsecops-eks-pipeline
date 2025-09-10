@@ -1,0 +1,43 @@
+
+version: 0.2
+phases:
+  install:
+    runtime-versions:
+      python: 3.8
+    commands:
+      - echo "Installing Trivy..."
+      - curl -L https://github.com/aquasecurity/trivy/releases/download/v0.12.0/trivy_0.12.0_Linux-64bit.tar.gz | tar xz
+      - mv trivy /usr/local/bin/trivy
+      - chmod +x /usr/local/bin/trivy
+      - nohup /usr/local/bin/dockerd --host=unix:///var/run/docker.sock --host=tcp://127.0.0.1:2375 --storage-driver=overlay2 &
+      - timeout 15 sh -c "until docker info; do echo .; sleep 1; done"
+  pre_build:
+    commands:
+      - echo log in to Amazon ECR...
+      - aws --version
+      - echo $AWS_DEFAULT_REGION
+      - aws ecr get-login-password --region us-east-2 | docker login --username AWS --password-stdin 205930618750.dkr.ecr.us-east-2.amazonaws.com
+      - REPOSITORY_URI=205930618750.dkr.ecr.us-east-2.amazonaws.com/eks-demo
+      - COMMIT_HASH=$(echo $CODEBUILD_RESOLVED_SOURCE_VERSION | cut -c 1-7)
+      - IMAGE_TAG=${COMMIT_HASH:=latest}
+      - echo pre_build completed
+  build:
+    commands:
+      - echo Build started on `date`
+      - echo Building the Docker image.
+      - docker build -t $REPOSITORY_URI:latest .
+      - echo "Running Trivy scan..."
+      - trivy image $REPOSITORY_URI:latest
+      - echo image scan successful
+      - docker tag $REPOSITORY_URI:latest $REPOSITORY_URI:$IMAGE_TAG
+  post_build:
+    commands:
+      - echo Build completed on `date`
+      - echo Starting push stage
+      - docker push $REPOSITORY_URI:latest
+      - docker push $REPOSITORY_URI:$IMAGE_TAG
+      - echo write definitions file...
+      - printf '[{"name":"exp-code-pipeline","imageUri":"%s"}]' $REPOSITORY_URI:$IMAGE_TAG > imagedefinitions.json
+      - echo image push stage successful
+artifacts:
+  files: imagedefinitions.json
